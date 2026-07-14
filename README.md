@@ -1,8 +1,88 @@
-# Antweet
+# A(n)Tweet
 
-This is an attempt to target the specific EFL learner need of being able to use articles (a/an/the) more fluently. It uses
-real-time data from the Twitter Search API, stripping the articles and asking the user to select the original article.
+A(n)Tweet is a static English-learning app for practicing the articles **a**, **an**, and
+**the**. A learner searches for a topic, restores one missing article in each real English
+sentence, and checks their answers.
 
-<b>Directions for future development</b>
+The original project searched Twitter from an Express server (hence the name). This version is a
+browser-only TypeScript application that searches the public
+[Tatoeba API](https://api.tatoeba.org/) and can be deployed as static files on Netlify.
 
--Add functionality for the user to specify number of results
+## Stack
+
+- Node.js 24.17.0 LTS and npm 12.0.1
+- Vite 8 and TypeScript 7
+- Vitest for unit tests
+- Playwright CLI with axe-core for desktop, mobile, security, and accessibility flows
+- Biome for linting and formatting
+
+There are no runtime npm dependencies, API credentials, server processes, or Netlify Functions.
+
+## Development
+
+Install the Node version declared in `.nvmrc`, then run:
+
+```sh
+npm ci
+npm run dev
+```
+
+Useful commands:
+
+```sh
+npm run lint       # static analysis
+npm test           # unit tests
+npm run test:e2e   # Playwright CLI tests using installed Chrome
+npm run build      # type-check and create dist/
+npm run check      # lint, unit tests, build, and formatting
+```
+
+## Sentence selection
+
+`TatoebaSentenceSource` searches the stable `/v1/sentences` endpoint with:
+
+- English language and the learner's normalized topic
+- an exact-match requirement for `a`, `an`, or `the`
+- random ordering and a 5–25 word range
+- Tatoeba's proofread English list 907
+- unapproved and tagged vulgar/offensive sentences excluded
+
+The client validates the JSON shape, only follows pagination URLs on `api.tatoeba.org`, removes
+duplicates and URLs, and keeps each sentence's ID, contributor, and licence. The last successful
+topic is cached locally for seven days so a repeat exercise can survive a temporary API outage.
+
+One article is hidden per sentence. The app restores the original corpus wording rather than
+claiming that no other article could ever be grammatical in a different context.
+
+## Attribution
+
+Tatoeba sentence text is generally provided under CC BY 2.0 FR. Every exercise links to its
+source sentence, displays its contributor and licence, and states that the sentence was adapted
+by hiding an article.
+
+See [Tatoeba's reuse guidance](https://en.wiki.tatoeba.org/articles/show/using-the-tatoeba-corpus)
+before changing the attribution behavior or adding other corpus data.
+
+## Netlify
+
+`netlify.toml` configures:
+
+- build command: `npm run build`
+- publish directory: `dist`
+- exact Node and npm versions
+- a restrictive Content Security Policy and common security headers
+- immutable caching for hashed Vite assets
+
+Connect this repository to a Netlify project and deploy. No environment variables are required.
+
+## Project layout
+
+```text
+src/api/       Tatoeba and replaceable sentence-source boundary
+src/data/      local fallback cache
+src/domain/    article matching and exercise creation
+src/ui/        application state and safe DOM rendering
+tests/         Vitest unit tests
+e2e/           Playwright CLI browser tests
+static/        files copied directly into the production build
+```

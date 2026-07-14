@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Practise choosing a, an, and the with real, attributed English sentences."
+    />
+    <meta name="theme-color" content="#131b2e" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>A(n)Tweet — English article practice</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to practice</a>
+
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="A(n)Tweet home">
+        <span class="brand-mark" aria-hidden="true">A<span>(n)</span></span>
+        <span>A(n)Tweet</span>
+      </a>
+      <a class="header-link" href="#how-it-works">How it works</a>
+    </header>
+
+    <main id="main-content">
+      <section class="hero" id="intro-section" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span></span> Real sentences, sharper English</p>
+          <h1 id="hero-title">Small words.<br /><em>Big difference.</em></h1>
+          <p class="hero-intro">
+            Search any topic and practise choosing <strong>a</strong>, <strong>an</strong>, or
+            <strong>the</strong> in real English sentences.
+          </p>
+
+          <form class="search-form" id="topic-form" novalidate>
+            <label for="topic-input">What do you want to read about?</label>
+            <div class="search-control">
+              <input
+                id="topic-input"
+                name="topic"
+                type="search"
+                placeholder="Try music, travel, food…"
+                autocomplete="off"
+                maxlength="80"
+                aria-describedby="topic-hint topic-error"
+                required
+              />
+              <button class="primary-button" id="search-button" type="submit">
+                <span class="button-label">Start practising</span>
+                <span class="button-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+            <p class="form-error" id="topic-error" aria-live="polite"></p>
+            <p class="search-hint" id="topic-hint">
+              Or try
+              <button type="button" class="topic-chip" data-topic="music">music</button>
+              <button type="button" class="topic-chip" data-topic="travel">travel</button>
+              <button type="button" class="topic-chip" data-topic="food">food</button>
+            </p>
+          </form>
+        </div>
+
+        <aside class="hero-card" aria-label="Example exercise">
+          <div class="example-meta">
+            <span>Quick preview</span>
+            <span class="example-number">01</span>
+          </div>
+          <p class="example-sentence">
+            She brought
+            <span class="example-gap">an</span>
+            umbrella because it looked like rain.
+          </p>
+          <div class="example-choices" aria-hidden="true">
+            <span>a</span><span class="active">an</span><span>the</span>
+          </div>
+          <p class="example-feedback"><span>✓</span> Nice work — “an” comes before a vowel sound.</p>
+        </aside>
+      </section>
+
+      <section class="steps" id="how-it-works" aria-labelledby="steps-title">
+        <div>
+          <p class="eyebrow eyebrow-dark"><span></span> How it works</p>
+          <h2 id="steps-title">Three steps to better instincts.</h2>
+        </div>
+        <ol>
+          <li><span>01</span><p>Pick a topic that interests you.</p></li>
+          <li><span>02</span><p>Restore the article hidden in each sentence.</p></li>
+          <li><span>03</span><p>Check, adjust, and build your score.</p></li>
+        </ol>
+      </section>
+
+      <div class="status-banner" id="global-status" role="status" aria-live="polite" hidden></div>
+
+      <section class="practice" id="exercise-section" aria-labelledby="exercise-title" hidden>
+        <header class="practice-header">
+          <div>
+            <p class="eyebrow eyebrow-dark"><span></span> Your practice set</p>
+            <h2 id="exercise-title">Articles in <em id="exercise-topic"></em></h2>
+            <p class="practice-help">Choose one answer for each blank, then check your work.</p>
+          </div>
+          <div class="score-pill" id="score-pill" aria-live="polite">0 / 5 correct</div>
+        </header>
+
+        <ol class="exercise-list" id="exercise-list"></ol>
+
+        <div class="practice-actions">
+          <button class="primary-button primary-button-dark" id="check-answers" type="button">
+            Check my answers <span aria-hidden="true">→</span>
+          </button>
+          <button class="secondary-button" id="new-set" type="button">Try another set</button>
+          <button class="text-button" id="change-topic" type="button">Change topic</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="brand footer-brand">
+        <span class="brand-mark" aria-hidden="true">A<span>(n)</span></span>
+        <span>A(n)Tweet</span>
+      </div>
+      <p>
+        Sentences are adapted from
+        <a href="https://tatoeba.org" rel="external">Tatoeba</a>
+        and retain their contributor and licence attribution.
+      </p>
+      <p>Made for curious English learners.</p>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
