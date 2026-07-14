@@ -62,6 +62,32 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
+test('exposes complete social preview metadata', async ({ page }) => {
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    'https://antweet.netlify.app/',
+  );
+  await expect(page.locator('meta[property="og:type"]')).toHaveAttribute('content', 'website');
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+    'content',
+    'A(n)Tweet — Small words. Big difference.',
+  );
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+    'content',
+    'https://antweet.netlify.app/social-preview.png',
+  );
+  await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', '1200');
+  await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', '630');
+  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+    'content',
+    'summary_large_image',
+  );
+  await expect(page.locator('meta[name="twitter:image:alt"]')).toHaveAttribute(
+    'content',
+    'A(n)Tweet article practice: Small words. Big difference.',
+  );
+});
+
 test('completes an attributed balanced six-sentence exercise', async ({ page }) => {
   await page.getByLabel('What do you want to read about?').fill('music');
   await page.getByRole('button', { name: 'Start practicing' }).click();
