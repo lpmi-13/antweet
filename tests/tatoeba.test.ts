@@ -31,8 +31,8 @@ describe('Tatoeba query construction', () => {
     expect(url.searchParams.get('limit')).toBe('20');
   });
 
-  it('requests a larger pool when the exercise generator needs variety', () => {
-    const url = buildTatoebaSearchUrl('music', 30);
+  it('requests the full API page when the exercise generator needs variety', () => {
+    const url = buildTatoebaSearchUrl('music', 40);
 
     expect(url.searchParams.get('limit')).toBe('40');
   });

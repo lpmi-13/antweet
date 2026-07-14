@@ -146,7 +146,16 @@ test('targets an underrepresented article before falling back', async ({ page })
 
     await route.fulfill({
       contentType: 'application/json',
-      body: JSON.stringify({ data, paging: { has_next: false } }),
+      body: JSON.stringify({
+        data,
+        paging:
+          data === broadResults
+            ? {
+                has_next: true,
+                next: 'https://api.tatoeba.org/v1/sentences?lang=eng&after=next',
+              }
+            : { has_next: false },
+      }),
     });
   });
 

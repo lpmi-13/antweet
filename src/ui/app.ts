@@ -38,7 +38,7 @@ interface AppElements {
 
 const MIN_EXERCISE_COUNT = 3;
 const IDEAL_EXERCISE_COUNT = 6;
-const CANDIDATE_COUNT = 30;
+const CANDIDATE_COUNT = 40;
 const TARGETED_CANDIDATE_COUNT = 6;
 const REQUEST_TIMEOUT_MS = 12_000;
 

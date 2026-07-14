@@ -54,11 +54,16 @@ topic is cached locally for seven days so a repeat exercise can survive a tempor
 The app fetches a larger candidate pool and prefers a six-sentence set with exactly two examples
 each of **a**, **an**, and **the**. When the available data cannot support that ideal set, it falls
 back to five examples in a 2/2/1 distribution, four in a 2/1/1 distribution, or three with one of
-each article. Answer order is randomized across the valid sequences. Only the complete sequence
-used for the previous set is excluded; individual question positions may repeat, so a learner
-cannot rule out an answer based on the preceding set. One article is hidden per sentence. The app
-restores the original corpus wording rather than claiming that no other article could ever be
-grammatical in a different context.
+each article. If the initial randomized response may have omitted usable matches, the app makes
+targeted follow-up searches for the underrepresented articles and stops as soon as the ideal set
+is possible. A response that exhausts the available matches is not retried; when it cannot support
+even the three-question minimum, the learner is encouraged to choose a different or broader topic.
+
+Answer order is randomized across the valid sequences. Only the complete sequence used for the
+previous set is excluded; individual question positions may repeat, so a learner cannot rule out
+an answer based on the preceding set. One article is hidden per sentence. The app restores the
+original corpus wording rather than claiming that no other article could ever be grammatical in a
+different context.
 
 ## Attribution
 
