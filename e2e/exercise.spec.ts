@@ -12,7 +12,17 @@ const apiSentences = [
   { id: 103, text: 'He wrote an unusual song.', owner: 'Cara', license: 'CC BY 2.0 FR' },
   { id: 104, text: 'Music filled the quiet room.', owner: 'Diego', license: 'CC BY 2.0 FR' },
   { id: 105, text: 'They joined a local orchestra.', owner: 'Eve', license: 'CC BY 2.0 FR' },
+  { id: 106, text: 'It was an inspiring concert.', owner: 'Fatima', license: 'CC BY 2.0 FR' },
 ];
+
+const answerByOwner: Record<string, string> = {
+  Alice: 'the',
+  Ben: 'a',
+  Cara: 'an',
+  Diego: 'the',
+  Eve: 'a',
+  Fatima: 'an',
+};
 
 async function mockTatoeba(page: Page): Promise<void> {
   await page.route('https://api.tatoeba.org/v1/sentences?**', async (route) => {
@@ -23,23 +33,19 @@ async function mockTatoeba(page: Page): Promise<void> {
   });
 }
 
-test.beforeEach(async ({ page }) => {
-  await mockTatoeba(page);
-  await page.goto('/');
-});
+async function getAnswerSequence(page: Page): Promise<string[]> {
+  const sources = await page.locator('.sentence-source').allTextContents();
 
-test('completes an attributed five-sentence exercise', async ({ page }) => {
-  await page.getByLabel('What do you want to read about?').fill('music');
-  await page.getByRole('button', { name: 'Start practising' }).click();
+  return sources.map((source) => {
+    const owner = Object.keys(answerByOwner).find((candidate) => source.includes(candidate));
+    if (!owner) throw new Error(`No test answer configured for source: ${source}`);
+    return answerByOwner[owner] ?? '';
+  });
+}
 
-  await expect(page.getByRole('heading', { name: 'Articles in music' })).toBeVisible();
-  await expect(page.locator('.exercise-card')).toHaveCount(5);
-  await expect(page.getByText('Alice on Tatoeba')).toHaveAttribute(
-    'href',
-    'https://tatoeba.org/en/sentences/show/101',
-  );
+async function chooseCorrectAnswers(page: Page): Promise<string[]> {
+  const answers = await getAnswerSequence(page);
 
-  const answers = ['the', 'a', 'an', 'the', 'a'];
   for (const [index, answer] of answers.entries()) {
     await page
       .locator('.exercise-card')
@@ -48,17 +54,133 @@ test('completes an attributed five-sentence exercise', async ({ page }) => {
       .click();
   }
 
+  return answers;
+}
+
+test.beforeEach(async ({ page }) => {
+  await mockTatoeba(page);
+  await page.goto('/');
+});
+
+test('completes an attributed balanced six-sentence exercise', async ({ page }) => {
+  await page.getByLabel('What do you want to read about?').fill('music');
+  await page.getByRole('button', { name: 'Start practicing' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Articles in music' })).toBeVisible();
+  await expect(page.locator('.exercise-card')).toHaveCount(6);
+  await expect(page.getByText('Alice on Tatoeba')).toHaveAttribute(
+    'href',
+    'https://tatoeba.org/en/sentences/show/101',
+  );
+
+  await chooseCorrectAnswers(page);
+
+  const selectedArticles = await page
+    .locator('.article-choice[aria-pressed="true"]')
+    .allTextContents();
+  const selectedCounts = selectedArticles.reduce<Record<string, number>>((result, article) => {
+    result[article] = (result[article] ?? 0) + 1;
+    return result;
+  }, {});
+  expect(Object.keys(selectedCounts).toSorted()).toEqual(['a', 'an', 'the']);
+  expect(Object.values(selectedCounts).toSorted()).toEqual([2, 2, 2]);
+
   await page.getByRole('button', { name: 'Check my answers' }).click();
-  await expect(page.getByText('5 / 5 correct')).toBeVisible();
+  await expect(page.getByText('6 / 6 correct')).toBeVisible();
   await expect(
     page.getByText('Perfect set — every article matches the original sentence.'),
   ).toBeVisible();
   await expect(page).toHaveURL(/\?topic=music$/);
 });
 
+test('uses a three-sentence fallback when only one of each article is available', async ({
+  page,
+}) => {
+  await page.unroute('https://api.tatoeba.org/v1/sentences?**');
+  await page.route('https://api.tatoeba.org/v1/sentences?**', async (route) => {
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ data: apiSentences.slice(0, 3), paging: { has_next: false } }),
+    });
+  });
+
+  await page.getByRole('button', { name: 'music', exact: true }).click();
+
+  await expect(page.locator('.exercise-card')).toHaveCount(3);
+  await chooseCorrectAnswers(page);
+  await page.getByRole('button', { name: 'Check my answers' }).click();
+  await expect(page.getByText('3 / 3 correct')).toBeVisible();
+});
+
+test('targets an underrepresented article before falling back', async ({ page }) => {
+  const broadResults = Array.from({ length: 40 }, (_, index) => ({
+    id: 1_000 + index,
+    text:
+      index % 2 === 0
+        ? `A music example number ${index} is ready.`
+        : `The music example number ${index} is ready.`,
+    owner: `Broad${index}`,
+    license: 'CC BY 2.0 FR',
+  }));
+  const targetedResults = [
+    {
+      id: 2_001,
+      text: 'An unusual music lesson began today.',
+      owner: 'TargetOne',
+      license: 'CC BY 2.0 FR',
+    },
+    {
+      id: 2_002,
+      text: 'We heard an inspiring music performance.',
+      owner: 'TargetTwo',
+      license: 'CC BY 2.0 FR',
+    },
+  ];
+  let targetedRequests = 0;
+
+  await page.unroute('https://api.tatoeba.org/v1/sentences?**');
+  await page.route('https://api.tatoeba.org/v1/sentences?**', async (route) => {
+    const query = new URL(route.request().url()).searchParams.get('q');
+    const data = query === 'music =an' ? targetedResults : broadResults;
+    if (query === 'music =an') targetedRequests += 1;
+
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ data, paging: { has_next: false } }),
+    });
+  });
+
+  await page.getByRole('button', { name: 'music', exact: true }).click();
+
+  await expect(page.locator('.exercise-card')).toHaveCount(6);
+  await expect(page.getByText(/TargetOne on Tatoeba|TargetTwo on Tatoeba/).first()).toBeVisible();
+  expect(targetedRequests).toBe(1);
+});
+
+test('recommends another topic when the complete result pool lacks variety', async ({ page }) => {
+  let requestCount = 0;
+
+  await page.unroute('https://api.tatoeba.org/v1/sentences?**');
+  await page.route('https://api.tatoeba.org/v1/sentences?**', async (route) => {
+    requestCount += 1;
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ data: apiSentences.slice(0, 2), paging: { has_next: false } }),
+    });
+  });
+
+  await page.getByRole('button', { name: 'music', exact: true }).click();
+
+  await expect(
+    page.getByText(/Further searches are unlikely to help, so try a different or broader topic/),
+  ).toBeVisible();
+  await expect(page.locator('.exercise-card')).toHaveCount(0);
+  expect(requestCount).toBe(1);
+});
+
 test('requires every answer and supports correction without revealing it', async ({ page }) => {
   await page.getByRole('button', { name: 'music', exact: true }).click();
-  await expect(page.locator('.exercise-card')).toHaveCount(5);
+  await expect(page.locator('.exercise-card')).toHaveCount(6);
 
   await page
     .locator('.exercise-card')
@@ -96,14 +218,28 @@ test('renders API text as text rather than executable markup', async ({ page }) 
 
   await page.getByRole('button', { name: 'music', exact: true }).click();
 
-  await expect(page.locator('.exercise-card').first()).toContainText('<img src=x onerror=');
+  await expect(page.locator('.exercise-card', { hasText: '<img src=x onerror=' })).toHaveCount(1);
   await expect(page.locator('.exercise-card img')).toHaveCount(0);
   await expect(page.locator('body')).not.toHaveAttribute('data-pwned', '1');
 });
 
+test('does not repeat the previous complete answer sequence', async ({ page }) => {
+  await page.getByRole('button', { name: 'music', exact: true }).click();
+  await expect(page.locator('.exercise-card')).toHaveCount(6);
+  const firstSequence = await getAnswerSequence(page);
+
+  await page.getByRole('button', { name: 'Try another set' }).click();
+  await expect
+    .poll(async () => (await getAnswerSequence(page)).join(','))
+    .not.toBe(firstSequence.join(','));
+
+  const secondSequence = await getAnswerSequence(page);
+  expect(secondSequence).not.toEqual(firstSequence);
+});
+
 test('has no automatically detectable accessibility violations', async ({ page }) => {
   await page.getByRole('button', { name: 'music', exact: true }).click();
-  await expect(page.locator('.exercise-card')).toHaveCount(5);
+  await expect(page.locator('.exercise-card')).toHaveCount(6);
 
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);

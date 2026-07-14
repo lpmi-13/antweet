@@ -1,10 +1,12 @@
 import { TatoebaSentenceSource, normalizeTopic } from '../api/tatoeba';
-import type { SentenceSource } from '../api/sentence-source';
-import { SentenceCache } from '../data/sentence-cache';
+import type { SentenceSearchResult, SentenceSource } from '../api/sentence-source';
+import { AnswerSequenceStore, SentenceCache } from '../data/sentence-cache';
 import {
   ARTICLES,
-  createExerciseSet,
+  createBalancedExerciseSet,
+  findArticleMatches,
   formatArticleForGap,
+  getArticleSearchPriorities,
   type Article,
   type Exercise,
   type SentenceRecord,
@@ -34,13 +36,17 @@ interface AppElements {
   changeTopicButton: HTMLButtonElement;
 }
 
-const EXERCISE_COUNT = 5;
+const MIN_EXERCISE_COUNT = 3;
+const IDEAL_EXERCISE_COUNT = 6;
+const CANDIDATE_COUNT = 30;
+const TARGETED_CANDIDATE_COUNT = 6;
 const REQUEST_TIMEOUT_MS = 12_000;
 
 export class AntweetApp {
   private readonly elements: AppElements;
   private readonly source: SentenceSource;
   private readonly cache: SentenceCache;
+  private readonly answerSequenceStore: AnswerSequenceStore;
   private states: ExerciseState[] = [];
   private currentTopic = '';
   private requestSequence = 0;
@@ -50,9 +56,11 @@ export class AntweetApp {
     source: SentenceSource = new TatoebaSentenceSource(),
     cache: SentenceCache = new SentenceCache(),
     private readonly document: Document = globalThis.document,
+    answerSequenceStore: AnswerSequenceStore = new AnswerSequenceStore(),
   ) {
     this.source = source;
     this.cache = cache;
+    this.answerSequenceStore = answerSequenceStore;
     this.elements = this.getElements();
   }
 
@@ -112,38 +120,46 @@ export class AntweetApp {
     this.showStatus(`Finding sentences about “${topic}”…`, 'neutral');
 
     try {
-      const sentences = await this.source.search(topic, {
-        count: EXERCISE_COUNT,
+      const initialResult = await this.source.search(topic, {
+        count: CANDIDATE_COUNT,
         signal: controller.signal,
       });
+      const result = await this.improveCandidatePool(topic, initialResult, controller.signal);
+      const { sentences } = result;
 
       if (requestId !== this.requestSequence) return;
 
       if (sentences.length === 0) {
         this.hideExercises();
         this.showStatus(
-          `No suitable sentences found for “${topic}”. Try a broader topic such as music, travel, or food.`,
+          result.retryMayHelp
+            ? `No suitable sentences found for “${topic}” in this sample. Try again, or choose a different topic such as music, travel, or food.`
+            : `Tatoeba has no suitable sentences for “${topic}” under the current filters. Try a different or broader topic such as music, travel, or food.`,
+          'error',
+        );
+        return;
+      }
+
+      if (!this.showExercises(topic, sentences)) {
+        this.hideExercises();
+        this.showStatus(
+          result.retryMayHelp
+            ? `This sample did not contain enough variety for “${topic}”. Try again, or choose a different topic.`
+            : `Tatoeba does not appear to have enough a, an, and the examples for “${topic}”. Further searches are unlikely to help, so try a different or broader topic.`,
           'error',
         );
         return;
       }
 
       this.cache.save(topic, sentences);
-      this.showExercises(topic, sentences);
-      this.showStatus(
-        sentences.length < EXERCISE_COUNT
-          ? `We found ${sentences.length} suitable ${sentences.length === 1 ? 'sentence' : 'sentences'} for “${topic}”.`
-          : `Your practice set about “${topic}” is ready.`,
-        'success',
-      );
+      this.showStatus(`Your practice set about “${topic}” is ready.`, 'success');
 
       if (updateHistory) this.updateTopicInUrl(topic);
     } catch (error) {
       if (requestId !== this.requestSequence) return;
 
       const cachedSentences = this.cache.load(topic);
-      if (cachedSentences?.length) {
-        this.showExercises(topic, cachedSentences);
+      if (cachedSentences?.length && this.showExercises(topic, cachedSentences)) {
         this.showStatus(
           'Tatoeba is temporarily unavailable, so this is your most recently saved set.',
           'neutral',
@@ -171,8 +187,64 @@ export class AntweetApp {
     }
   }
 
-  private showExercises(topic: string, sentences: SentenceRecord[]): void {
-    const exercises = createExerciseSet(sentences, EXERCISE_COUNT);
+  private async improveCandidatePool(
+    topic: string,
+    initialResult: SentenceSearchResult,
+    signal: AbortSignal,
+  ): Promise<{ sentences: SentenceRecord[]; retryMayHelp: boolean }> {
+    let sentences = initialResult.sentences;
+    if (initialResult.exhausted || this.canBuildIdealSet(sentences)) {
+      return { sentences, retryMayHelp: !initialResult.exhausted };
+    }
+
+    const queriedArticles = new Set<Article>();
+    const exhaustedArticles = new Set<Article>();
+
+    for (let attempt = 0; attempt < ARTICLES.length; attempt += 1) {
+      const article = getArticleSearchPriorities(sentences).find(
+        (candidate) => !queriedArticles.has(candidate),
+      );
+      if (!article) break;
+      queriedArticles.add(article);
+
+      let targetedResult: SentenceSearchResult;
+      try {
+        targetedResult = await this.source.search(topic, {
+          article,
+          count: TARGETED_CANDIDATE_COUNT,
+          signal,
+        });
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') throw error;
+        console.error(error);
+        break;
+      }
+
+      if (targetedResult.exhausted) exhaustedArticles.add(article);
+      sentences = mergeSentences(sentences, targetedResult.sentences);
+      if (this.canBuildIdealSet(sentences)) break;
+    }
+
+    return {
+      sentences,
+      retryMayHelp: canAnotherSearchHelp(sentences, queriedArticles, exhaustedArticles),
+    };
+  }
+
+  private canBuildIdealSet(sentences: SentenceRecord[]): boolean {
+    return (
+      createBalancedExerciseSet(sentences, { random: () => 0 }).length === IDEAL_EXERCISE_COUNT
+    );
+  }
+
+  private showExercises(topic: string, sentences: SentenceRecord[]): boolean {
+    const exercises = createBalancedExerciseSet(sentences, {
+      previousSequence: this.answerSequenceStore.load(),
+    });
+    if (exercises.length < MIN_EXERCISE_COUNT) return false;
+
+    this.answerSequenceStore.save(exercises.map((exercise) => exercise.answer));
+
     this.states = exercises.map((exercise) => ({
       exercise,
       selection: null,
@@ -188,6 +260,8 @@ export class AntweetApp {
     globalThis.requestAnimationFrame(() => {
       this.elements.exerciseSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+
+    return true;
   }
 
   private hideExercises(): void {
@@ -359,7 +433,7 @@ export class AntweetApp {
     this.elements.searchButton.classList.toggle('is-loading', isLoading);
     const buttonLabel = this.elements.searchButton.querySelector('.button-label');
     if (buttonLabel) {
-      buttonLabel.textContent = isLoading ? 'Finding sentences…' : 'Start practising';
+      buttonLabel.textContent = isLoading ? 'Finding sentences…' : 'Start practicing';
     }
   }
 
@@ -401,6 +475,40 @@ export class AntweetApp {
 
 function isArticle(value: string | undefined): value is Article {
   return ARTICLES.some((article) => article === value);
+}
+
+function mergeSentences(
+  existing: SentenceRecord[],
+  additional: SentenceRecord[],
+): SentenceRecord[] {
+  const sentences = new Map(
+    existing.map((sentence) => [sentence.text.toLocaleLowerCase('en'), sentence]),
+  );
+
+  additional.forEach((sentence) => {
+    const key = sentence.text.toLocaleLowerCase('en');
+    if (!sentences.has(key)) sentences.set(key, sentence);
+  });
+
+  return [...sentences.values()];
+}
+
+function canAnotherSearchHelp(
+  sentences: SentenceRecord[],
+  queriedArticles: ReadonlySet<Article>,
+  exhaustedArticles: ReadonlySet<Article>,
+): boolean {
+  const availableArticles = new Set(
+    sentences.flatMap((sentence) => findArticleMatches(sentence.text).map((match) => match.answer)),
+  );
+  const missingArticles = ARTICLES.filter((article) => !availableArticles.has(article));
+
+  if (missingArticles.some((article) => exhaustedArticles.has(article))) return false;
+
+  return !(
+    queriedArticles.size === ARTICLES.length &&
+    ARTICLES.every((article) => exhaustedArticles.has(article))
+  );
 }
 
 function getRequiredElement<T extends typeof Element>(

@@ -31,6 +31,19 @@ describe('Tatoeba query construction', () => {
     expect(url.searchParams.get('limit')).toBe('20');
   });
 
+  it('requests a larger pool when the exercise generator needs variety', () => {
+    const url = buildTatoebaSearchUrl('music', 30);
+
+    expect(url.searchParams.get('limit')).toBe('40');
+  });
+
+  it('can target an underrepresented article', () => {
+    const url = buildTatoebaSearchUrl('music', 6, 'an');
+
+    expect(url.searchParams.get('q')).toBe('music =an');
+    expect(url.searchParams.get('limit')).toBe('24');
+  });
+
   it('rejects punctuation-only topics', () => {
     expect(() => buildTatoebaSearchUrl('!!!')).toThrow('at least one letter or number');
   });
@@ -46,12 +59,15 @@ describe('TatoebaSentenceSource', () => {
     );
     const source = new TatoebaSentenceSource(fetcher);
 
-    await expect(source.search('music', { count: 1 })).resolves.toEqual([
-      {
-        ...validSentence,
-        url: 'https://tatoeba.org/en/sentences/show/42',
-      },
-    ]);
+    await expect(source.search('music', { count: 1 })).resolves.toEqual({
+      sentences: [
+        {
+          ...validSentence,
+          url: 'https://tatoeba.org/en/sentences/show/42',
+        },
+      ],
+      exhausted: true,
+    });
   });
 
   it('deduplicates results, skips unusable text, and follows safe pagination', async () => {
@@ -80,8 +96,24 @@ describe('TatoebaSentenceSource', () => {
 
     const results = await source.search('music', { count: 2 });
 
-    expect(results.map(({ id }) => id)).toEqual([42, 45]);
+    expect(results.sentences.map(({ id }) => id)).toEqual([42, 45]);
+    expect(results.exhausted).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports when unused randomized results may make another request worthwhile', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        data: [validSentence, { ...validSentence, id: 43, text: 'The melody continued.' }],
+        paging: { has_next: false },
+      }),
+    );
+    const source = new TatoebaSentenceSource(fetcher);
+
+    const result = await source.search('music', { count: 1 });
+
+    expect(result.sentences).toHaveLength(1);
+    expect(result.exhausted).toBe(false);
   });
 
   it('does not follow an untrusted next-page URL', async () => {
@@ -93,7 +125,7 @@ describe('TatoebaSentenceSource', () => {
     );
     const source = new TatoebaSentenceSource(fetcher);
 
-    await expect(source.search('music')).resolves.toEqual([]);
+    await expect(source.search('music')).resolves.toEqual({ sentences: [], exhausted: false });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 

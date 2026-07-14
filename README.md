@@ -48,16 +48,22 @@ npm run check      # lint, unit tests, build, and formatting
 - unapproved and tagged vulgar/offensive sentences excluded
 
 The client validates the JSON shape, only follows pagination URLs on `api.tatoeba.org`, removes
-duplicates and URLs, and keeps each sentence's ID, contributor, and licence. The last successful
+duplicates and URLs, and keeps each sentence's ID, contributor, and license. The last successful
 topic is cached locally for seven days so a repeat exercise can survive a temporary API outage.
 
-One article is hidden per sentence. The app restores the original corpus wording rather than
-claiming that no other article could ever be grammatical in a different context.
+The app fetches a larger candidate pool and prefers a six-sentence set with exactly two examples
+each of **a**, **an**, and **the**. When the available data cannot support that ideal set, it falls
+back to five examples in a 2/2/1 distribution, four in a 2/1/1 distribution, or three with one of
+each article. Answer order is randomized across the valid sequences. Only the complete sequence
+used for the previous set is excluded; individual question positions may repeat, so a learner
+cannot rule out an answer based on the preceding set. One article is hidden per sentence. The app
+restores the original corpus wording rather than claiming that no other article could ever be
+grammatical in a different context.
 
 ## Attribution
 
 Tatoeba sentence text is generally provided under CC BY 2.0 FR. Every exercise links to its
-source sentence, displays its contributor and licence, and states that the sentence was adapted
+source sentence, displays its contributor and license, and states that the sentence was adapted
 by hiding an article.
 
 See [Tatoeba's reuse guidance](https://en.wiki.tatoeba.org/articles/show/using-the-tatoeba-corpus)

@@ -1,8 +1,9 @@
 import { normalizeTopic } from '../api/tatoeba';
-import type { SentenceRecord } from '../domain/exercise';
+import { ARTICLES, type Article, type SentenceRecord } from '../domain/exercise';
 
 const CACHE_KEY = 'antweet:last-search';
-const CACHE_VERSION = 1;
+const ANSWER_SEQUENCE_KEY = 'antweet:last-answer-sequence';
+const CACHE_VERSION = 2;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface CachedSearch {
@@ -59,6 +60,31 @@ export class SentenceCache {
   }
 }
 
+export class AnswerSequenceStore {
+  constructor(private readonly storage: Storage | null = getDefaultStorage()) {}
+
+  save(sequence: readonly Article[]): void {
+    if (!this.storage || !isSupportedAnswerSequence(sequence)) return;
+
+    try {
+      this.storage.setItem(ANSWER_SEQUENCE_KEY, JSON.stringify(sequence));
+    } catch {
+      // Sequence persistence is an enhancement; exercise generation still works without it.
+    }
+  }
+
+  load(): Article[] | null {
+    if (!this.storage) return null;
+
+    try {
+      const value = JSON.parse(this.storage.getItem(ANSWER_SEQUENCE_KEY) ?? 'null');
+      return isSupportedAnswerSequence(value) ? value : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
 function getDefaultStorage(): Storage | null {
   try {
     return globalThis.localStorage;
@@ -78,4 +104,14 @@ function isSentenceRecord(value: unknown): value is SentenceRecord {
     typeof sentence.license === 'string' &&
     typeof sentence.url === 'string'
   );
+}
+
+function isSupportedAnswerSequence(value: unknown): value is Article[] {
+  if (!Array.isArray(value) || value.length < 3 || value.length > 6) return false;
+  if (!value.every((candidate) => ARTICLES.some((article) => candidate === article))) return false;
+
+  return ARTICLES.every((article) => {
+    const count = value.filter((candidate) => candidate === article).length;
+    return count >= 1 && count <= 2;
+  });
 }

@@ -1,7 +1,8 @@
-import { hasArticle, type SentenceRecord } from '../domain/exercise';
+import { hasArticle, type Article, type SentenceRecord } from '../domain/exercise';
 import {
   SentenceSourceError,
   type SentenceSearchOptions,
+  type SentenceSearchResult,
   type SentenceSource,
 } from './sentence-source';
 
@@ -35,18 +36,18 @@ export function normalizeTopic(input: string): string {
   return (tokens ?? []).slice(0, 8).join(' ').slice(0, 80).trim();
 }
 
-export function buildTatoebaSearchUrl(topic: string, count = 5): URL {
+export function buildTatoebaSearchUrl(topic: string, count = 5, article?: Article): URL {
   const normalizedTopic = normalizeTopic(topic);
 
   if (!normalizedTopic) {
     throw new RangeError('Enter a topic containing at least one letter or number.');
   }
 
-  const requestedCount = Math.min(Math.max(Math.trunc(count), 1), 10);
+  const requestedCount = Math.min(Math.max(Math.trunc(count), 1), 40);
   const url = new URL(SEARCH_PATH, API_ORIGIN);
   url.search = new URLSearchParams({
     lang: 'eng',
-    q: `${normalizedTopic} (=the|=a|=an)`,
+    q: `${normalizedTopic} ${article ? `=${article}` : '(=the|=a|=an)'}`,
     sort: 'random',
     word_count: '5-25',
     list: '907',
@@ -62,10 +63,11 @@ export function buildTatoebaSearchUrl(topic: string, count = 5): URL {
 export class TatoebaSentenceSource implements SentenceSource {
   constructor(private readonly fetcher: Fetcher = globalThis.fetch.bind(globalThis)) {}
 
-  async search(topic: string, options: SentenceSearchOptions = {}): Promise<SentenceRecord[]> {
-    const count = Math.min(Math.max(Math.trunc(options.count ?? 5), 1), 10);
-    let nextUrl: URL | null = buildTatoebaSearchUrl(topic, count);
+  async search(topic: string, options: SentenceSearchOptions = {}): Promise<SentenceSearchResult> {
+    const count = Math.min(Math.max(Math.trunc(options.count ?? 5), 1), 40);
+    let nextUrl: URL | null = buildTatoebaSearchUrl(topic, count, options.article);
     const sentences = new Map<string, SentenceRecord>();
+    let exhausted = false;
 
     try {
       for (let page = 0; page < MAX_PAGES && nextUrl && sentences.size < count; page += 1) {
@@ -80,7 +82,9 @@ export class TatoebaSentenceSource implements SentenceSource {
 
         const payload = parsePayload(await response.json());
 
-        for (const sentence of payload.data) {
+        let consumedWholePage = true;
+
+        for (const [index, sentence] of payload.data.entries()) {
           if (!isUsableSentence(sentence)) continue;
 
           const record: SentenceRecord = {
@@ -93,10 +97,23 @@ export class TatoebaSentenceSource implements SentenceSource {
 
           const key = record.text.toLocaleLowerCase('en');
           if (!sentences.has(key)) sentences.set(key, record);
-          if (sentences.size === count) break;
+          if (sentences.size === count) {
+            consumedWholePage = index === payload.data.length - 1;
+            break;
+          }
         }
 
-        nextUrl = payload.paging.hasNext ? safeNextUrl(payload.paging.next) : null;
+        const safeNext = payload.paging.hasNext ? safeNextUrl(payload.paging.next) : null;
+
+        if (sentences.size === count) {
+          exhausted = consumedWholePage && !payload.paging.hasNext;
+          nextUrl = null;
+        } else if (!payload.paging.hasNext) {
+          exhausted = true;
+          nextUrl = null;
+        } else {
+          nextUrl = safeNext;
+        }
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
@@ -104,7 +121,10 @@ export class TatoebaSentenceSource implements SentenceSource {
       throw new SentenceSourceError('Unable to load sentences from Tatoeba.', error);
     }
 
-    return Array.from(sentences.values()).slice(0, count);
+    return {
+      sentences: Array.from(sentences.values()).slice(0, count),
+      exhausted,
+    };
   }
 }
 
