@@ -789,6 +789,7 @@ main {
 
   .hero h1 {
     max-width: 9ch;
+    line-height: 1.05;
   }
 
   .hero-card {
